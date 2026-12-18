@@ -22,7 +22,7 @@
 
 import { useRef, useState } from "react";
 import { useWorkmateAuth } from "@/lib/workmate-auth";
-import { ApiError, meetingsApi } from "@/lib/workmate-api";
+import { ApiError, DEV_ASSIGNEE_PREFIX, meetingsApi } from "@/lib/workmate-api";
 import { Pcm16ChunkBuffer, STT_SAMPLE_RATE, float32ToPcm16, pcm16ToBase64, resampleLinear } from "@/lib/audio-pcm16";
 import { RequireToken, ErrorState } from "./shared";
 
@@ -50,6 +50,9 @@ export function Meeting() {
   const [processing, setProcessing] = useState(false);
   const [captions, setCaptions] = useState<CaptionEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // 05 §2 "녹음 전 참석자 동의 UI를 제공한다" — 동의 확인 전에는 녹음을 시작하지 않는다
+  // (2026-11-17, 통합 테스트에서 동의 UI가 없는 것을 확인해 추가).
+  const [consented, setConsented] = useState(false);
   const [uploadTitle, setUploadTitle] = useState(defaultMeetingTitle());
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
 
@@ -66,10 +69,18 @@ export function Meeting() {
 
   async function startRecording() {
     setError(null);
-    if (!auth.subject) {
+    // 담당자 모드(기본값 `dev-assignee:<이름>`)는 OIDC 토큰이 없어 `subject`가 항상
+    // null이다 — 이 경우 서버가 REST의 `X-Workmate-Assignee`와 같은 매핑으로 받는
+    // `assignee.<이름>` Subprotocol로 인증한다(2026-11-17, 통합 테스트에서 담당자
+    // 모드의 실시간 녹음이 항상 이 검사에서 막히는 결함을 발견해 고침).
+    const assigneeName = auth.token.startsWith(DEV_ASSIGNEE_PREFIX) ? auth.token.slice(DEV_ASSIGNEE_PREFIX.length) : null;
+    if (!assigneeName && !auth.subject) {
       setError("Token에서 사용자 ID(sub)를 읽지 못했습니다. 설정에서 유효한 OIDC Token을 입력하세요.");
       return;
     }
+    const socketProtocols = assigneeName
+      ? [`assignee.${encodeURIComponent(assigneeName)}`]
+      : [`bearer.${encodeURIComponent(auth.token)}`, `user.${encodeURIComponent(auth.subject ?? "")}`];
     try {
       // 서버는 meeting_id로 멱등 생성한다(`INSERT OR IGNORE`) — 클라이언트가 미리 ID를
       // 만들어 보내야 네트워크 재시도 시 중복 회의가 안 생긴다.
@@ -95,7 +106,7 @@ export function Meeting() {
       return;
     }
     const wsUrl = `${auth.apiBase.replace(/^http/, "ws")}/api/v1/meetings/${encodeURIComponent(meetingId)}/recording-stream`;
-    const socket = new WebSocket(wsUrl, [`bearer.${encodeURIComponent(auth.token)}`, `user.${encodeURIComponent(auth.subject)}`]);
+    const socket = new WebSocket(wsUrl, socketProtocols);
     socketRef.current = socket;
     chunkNoRef.current = 0;
     chunkBufferRef.current = new Pcm16ChunkBuffer();
@@ -228,13 +239,19 @@ export function Meeting() {
                   : "마이크 오디오를 200ms 간격으로 전송하고 있습니다."
                 : "마이크 음성을 실시간으로 전송합니다."}
           </p>
+          {!recording && !processing && (
+            <label style={{ display: "flex", gap: 6, alignItems: "center", justifyContent: "center", fontSize: 12, marginBottom: 8 }}>
+              <input type="checkbox" checked={consented} onChange={(event) => setConsented(event.target.checked)} />
+              참석자에게 녹음 사실을 알리고 동의를 받았습니다
+            </label>
+          )}
           <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
             {recording && (
               <button className="secondary" onClick={togglePause}>
                 {paused ? "재개" : "일시정지"}
               </button>
             )}
-            <button className="primary" onClick={recording ? stopRecording : startRecording} disabled={processing}>
+            <button className="primary" onClick={recording ? stopRecording : startRecording} disabled={processing || (!recording && !consented)}>
               {processing ? "처리 중..." : recording ? "녹음 종료" : "녹음 시작"}
             </button>
           </div>
