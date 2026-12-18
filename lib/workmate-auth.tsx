@@ -8,7 +8,7 @@
 // 편의를 준다.
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { checkHealth } from "./workmate-api";
+import { checkHealth, DEV_ASSIGNEE_PREFIX } from "./workmate-api";
 import { decodeJwtSubject } from "./workmate-format";
 
 const API_BASE_STORAGE_KEY = "workmate-ui:api-base";
@@ -16,7 +16,7 @@ const API_BASE_STORAGE_KEY = "workmate-ui:api-base";
 // 걸려 백엔드가 바인딩하지 못했다(`netsh interface ipv4 show excludedportrange`) —
 // 8100으로 옮김(2026-08-16). 이미 localStorage에 8001이 저장돼 있던 세션은
 // 자동으로 안 바뀌니 프로필 메뉴에서 직접 갱신해야 한다.
-const DEFAULT_API_BASE = "http://127.0.0.1:8100";
+const DEFAULT_API_BASE = "http://localhost:8100";
 
 type ConnectionStatus = "unknown" | "checking" | "ok" | "fail";
 
@@ -34,7 +34,8 @@ const WorkmateAuthContext = createContext<WorkmateAuthValue | null>(null);
 
 export function WorkmateAuthProvider({ children }: { children: ReactNode }) {
   const [apiBase, setApiBaseState] = useState(DEFAULT_API_BASE);
-  const [token, setToken] = useState("");
+  // 토큰 입력 없이 바로 쓰도록 담당자 모드로 시작한다(백엔드 `ASSIGNEE_TO_USER_ID` 참조).
+  const [token, setToken] = useState(`${DEV_ASSIGNEE_PREFIX}서선정`);
   const [connection, setConnection] = useState<ConnectionStatus>("unknown");
 
   useEffect(() => {
@@ -63,7 +64,10 @@ export function WorkmateAuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  const subject = useMemo(() => (token ? decodeJwtSubject(token) : null), [token]);
+  const subject = useMemo(
+    () => (token && !token.startsWith(DEV_ASSIGNEE_PREFIX) ? decodeJwtSubject(token) : null),
+    [token],
+  );
 
   const value: WorkmateAuthValue = { apiBase, token, subject, connection, setApiBase, setToken, checkConnection };
   return <WorkmateAuthContext.Provider value={value}>{children}</WorkmateAuthContext.Provider>;

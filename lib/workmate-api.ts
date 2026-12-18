@@ -34,11 +34,21 @@ export class ApiError extends Error {
   }
 }
 
+/** 토큰 입력 없이 쓰는 로컬 개발 모드를 나타내는 표식 접두사. 뒤에 담당자 이름이 붙는다. */
+export const DEV_ASSIGNEE_PREFIX = "dev-assignee:";
+
 function authHeaders(config: WorkmateConfig, extra: Record<string, string> = {}): Record<string, string> {
-  if (!config.token.trim()) {
+  const token = config.token.trim();
+  if (!token) {
     throw new ApiError("Bearer Token을 입력하세요.", 0, null);
   }
-  return { Authorization: `Bearer ${config.token}`, ...extra };
+  if (token.startsWith(DEV_ASSIGNEE_PREFIX)) {
+    // 백엔드 `_authenticated_user_or_assignee`는 Authorization이 없을 때만 담당자 헤더를
+    // 신뢰한다. 한글은 헤더에 그대로 못 싣으므로 percent-encode한다.
+    const name = token.slice(DEV_ASSIGNEE_PREFIX.length);
+    return { "X-Workmate-Assignee": encodeURIComponent(name), ...extra };
+  }
+  return { Authorization: `Bearer ${token}`, ...extra };
 }
 
 async function readJson(response: Response) {

@@ -39,7 +39,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
           <input
             value={apiBaseDraft}
             onChange={(event) => setApiBaseDraft(event.target.value)}
-            placeholder="http://127.0.0.1:8001"
+            placeholder="http://127.0.0.1:8100"
             style={{ width: "100%", marginTop: 6, padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 8 }}
           />
         </label>
